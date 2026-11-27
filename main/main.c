@@ -9,6 +9,10 @@
 #include "morse_http.h"
 #include "wifi_softap.h"
 
+#if CONFIG_DEMO_WATCH
+#include "watch.h"
+#endif
+
 #include "esp_err.h"
 #include "esp_log.h"
 #include "nvs_flash.h"
@@ -44,6 +48,11 @@ void app_main(void)
 
     wifi_softap_init();
     morse_http_start();
+
+#if CONFIG_DEMO_WATCH
+    /* 表盘：NTP + 手动校时；打开 /watch 页面后自动开始显示 */
+    watch_init();
+#endif
 
     ESP_LOGI(TAG, "ready (morse=%d music=%d lcd=%d tank=%d mqtt=%d)",
 #if CONFIG_DEMO_MORSE

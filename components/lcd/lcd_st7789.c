@@ -13,6 +13,8 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 
+#include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 extern const uint8_t font8x8_basic[128][8];
@@ -27,9 +29,13 @@ static const char *TAG = "lcd_st7789";
 static esp_lcd_panel_handle_t s_panel;
 static esp_lcd_panel_io_handle_t s_panel_io;
 static uint16_t *s_line_dma;
+static uint16_t *s_watch_buf;
 static bool s_hw_ready;
 /** 多任务（httpd、morse_player）共用 SPI 刷屏，无锁会总线冲突卡死；绘行中 delay 避免饿死 WiFi */
 static SemaphoreHandle_t s_lcd_mx;
+
+/** 表盘按 16 行条带渲染：只需 ~7.5KB 缓冲，避免整帧 134KB */
+#define WATCH_STRIP_H 16
 
 static void lcd_draw_lock(void)
 {
@@ -214,6 +220,11 @@ static void paint_morse_preview(char sym)
 esp_lcd_panel_handle_t lcd_st7789_get_panel(void)
 {
     return s_panel;
+}
+
+esp_lcd_panel_io_handle_t lcd_st7789_get_panel_io(void)
+{
+    return s_panel_io;
 }
 
 #if LCD_ST7789_LVGL_EXTRA_INIT
@@ -416,6 +427,14 @@ esp_err_t lcd_st7789_ensure_init(void)
         }
     }
 
+    if (!s_watch_buf) {
+        s_watch_buf = heap_caps_aligned_alloc(16, (size_t)LCD_H_RES * WATCH_STRIP_H * sizeof(uint16_t),
+                                              MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+        if (!s_watch_buf) {
+            ESP_LOGE(TAG, "watch strip buffer alloc failed");
+        }
+    }
+
     s_hw_ready = true;
     ESP_LOGI(TAG, "ST7789 %dx%d SPI host=%d mode=%d gap=(%d,%d) lvgl_extra=%d ok", LCD_H_RES, LCD_V_RES,
              (int)LCD_SPI_HOST, LCD_SPI_MODE, LCD_GAP_X, LCD_GAP_Y, LCD_ST7789_LVGL_EXTRA_INIT);
@@ -483,6 +502,190 @@ esp_err_t lcd_st7789_show_morse_preview(char sym_dot_or_dash)
 #endif
     lcd_draw_lock();
     paint_morse_preview(sym_dot_or_dash);
+    lcd_draw_unlock();
+    return ESP_OK;
+}
+
+/* ------------------------------------------------------------------------- */
+/* 手表表盘：240x280 模拟时钟                                                */
+/*   - 径向渐变背景 + 外圈 + 60 分刻度 + 12 时标 + 三针 + 日期                */
+/*   - 分 16 行条带渲染并逐条 DMA 刷屏，避免整帧大缓冲与明显闪烁              */
+/* ------------------------------------------------------------------------- */
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846f
+#endif
+
+static inline uint16_t watch_rgb565(int r, int g, int b)
+{
+    if (r < 0) r = 0;
+    if (r > 255) r = 255;
+    if (g < 0) g = 0;
+    if (g > 255) g = 255;
+    if (b < 0) b = 0;
+    if (b > 255) b = 255;
+    return (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
+}
+
+/** 点到线段距离（用于指针粗细判断） */
+static inline float watch_seg_dist(float px, float py, float ax, float ay, float bx, float by)
+{
+    float vx = bx - ax, vy = by - ay;
+    float wx = px - ax, wy = py - ay;
+    float t = (vx * wx + vy * wy) / (vx * vx + vy * vy + 1e-6f);
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+    float dx = px - (ax + vx * t), dy = py - (ay + vy * t);
+    return sqrtf(dx * dx + dy * dy);
+}
+
+/** 把一行里的文字像素叠到条带缓冲（8x8 点阵，scale 放大） */
+static void watch_text_row(uint16_t *line, int y, int x0, int y0, int scale, const char *s, uint16_t fg)
+{
+    if (!s || y < y0 || y >= y0 + 8 * scale) {
+        return;
+    }
+    int gy = (y - y0) / scale;
+    int n = (int)strlen(s);
+    for (int i = 0; i < n; i++) {
+        int ch = (unsigned char)s[i];
+        if (ch > 127) {
+            continue;
+        }
+        uint8_t bits = font8x8_basic[ch][gy];
+        for (int gx = 0; gx < 8; gx++) {
+            if (!(bits & (1u << gx))) {
+                continue;
+            }
+            int px = x0 + i * 8 * scale + gx * scale;
+            for (int k = 0; k < scale; k++) {
+                int xx = px + k;
+                if (xx >= 0 && xx < LCD_H_RES) {
+                    line[xx] = fg;
+                }
+            }
+        }
+    }
+}
+
+esp_err_t lcd_st7789_show_watch(int hour, int minute, int second, int month, int day, int dow,
+                                bool time_known)
+{
+    esp_err_t err = lcd_st7789_ensure_init();
+    if (err != ESP_OK) {
+        return err;
+    }
+    if (!s_watch_buf) {
+        return ESP_ERR_NO_MEM;
+    }
+
+    const float D2R = (float)M_PI / 180.0f;
+    const float h_len = 52.0f, m_len = 74.0f, s_len = 86.0f, s_tail = 16.0f;
+    float hour_deg = ((hour % 12) + minute / 60.0f) * 30.0f;
+    float min_deg = (minute + second / 60.0f) * 6.0f;
+    float sec_deg = second * 6.0f;
+    float hx = sinf(hour_deg * D2R), hy = -cosf(hour_deg * D2R);
+    float mx = sinf(min_deg * D2R), my = -cosf(min_deg * D2R);
+    float sx = sinf(sec_deg * D2R), sy = -cosf(sec_deg * D2R);
+
+    static const char *DOW[7] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
+    char date[8];
+    char dow_s[4];
+    snprintf(date, sizeof(date), "%02d-%02d", month, day);
+    if (time_known && dow >= 0 && dow <= 6) {
+        snprintf(dow_s, sizeof(dow_s), "%s", DOW[dow]);
+    } else {
+        snprintf(dow_s, sizeof(dow_s), "---");
+    }
+
+    uint16_t c_acc = watch_rgb565(64, 110, 255);
+    uint16_t c_dim = watch_rgb565(26, 38, 66);
+    uint16_t c_hour_tick = watch_rgb565(196, 210, 245);
+    uint16_t c_min_tick = watch_rgb565(44, 60, 96);
+    uint16_t c_hand = watch_rgb565(236, 242, 255);
+    uint16_t c_sec = watch_rgb565(255, 92, 62);
+    uint16_t c_date = watch_rgb565(168, 188, 235);
+    uint16_t c_sync = watch_rgb565(255, 176, 64);
+    uint16_t c_cap_in = watch_rgb565(255, 244, 236);
+
+    lcd_draw_lock();
+    for (int y0 = 0; y0 < LCD_V_RES; y0 += WATCH_STRIP_H) {
+        int rows = WATCH_STRIP_H;
+        if (y0 + rows > LCD_V_RES) {
+            rows = LCD_V_RES - y0;
+        }
+        for (int row = 0; row < rows; row++) {
+            int y = y0 + row;
+            uint16_t *line = &s_watch_buf[row * LCD_H_RES];
+            float fy = (float)y + 0.5f - (float)LCD_V_RES / 2.0f;
+            for (int x = 0; x < LCD_H_RES; x++) {
+                float fx = (float)x + 0.5f - (float)LCD_H_RES / 2.0f;
+                float r = sqrtf(fx * fx + fy * fy);
+
+                /* 背景：中心稍亮、边缘更深 */
+                float t = r / 118.0f;
+                if (t > 1.0f) {
+                    t = 1.0f;
+                }
+                int rr = (int)(22.0f * (1.0f - t) + 5.0f * t);
+                int gg = (int)(32.0f * (1.0f - t) + 7.0f * t);
+                int bb = (int)(64.0f * (1.0f - t) + 15.0f * t);
+                uint16_t c = watch_rgb565(rr, gg, bb);
+
+                if (r >= 104.0f && r <= 108.0f) {
+                    c = c_acc;
+                } else if (r >= 100.0f && r <= 101.5f) {
+                    c = c_dim;
+                } else if (r >= 84.0f && r <= 96.0f) {
+                    float deg = atan2f(fx, -fy) * 57.29578f;
+                    if (deg < 0.0f) {
+                        deg += 360.0f;
+                    }
+                    int idx = (int)(deg / 6.0f + 0.5f) % 60;
+                    float d = fabsf(deg - (float)idx * 6.0f);
+                    if (d > 180.0f) {
+                        d = 360.0f - d;
+                    }
+                    if (idx % 5 == 0) {
+                        if (d < 2.6f) {
+                            c = (idx == 0) ? c_acc : c_hour_tick;
+                        }
+                    } else if (d < 1.1f && r >= 90.0f) {
+                        c = c_min_tick;
+                    }
+                }
+
+                /* 指针：小时 → 分钟 → 秒针（后画覆盖先画） */
+                if (watch_seg_dist(fx, fy, 0.0f, 0.0f, hx * h_len, hy * h_len) <= 3.0f) {
+                    c = c_hand;
+                }
+                if (watch_seg_dist(fx, fy, 0.0f, 0.0f, mx * m_len, my * m_len) <= 1.8f) {
+                    c = c_hand;
+                }
+                if (watch_seg_dist(fx, fy, -sx * s_tail, -sy * s_tail, sx * s_len, sy * s_len) <= 0.95f) {
+                    c = c_sec;
+                }
+                if (r <= 5.6f) {
+                    c = c_sec;
+                }
+                if (r <= 2.2f) {
+                    c = c_cap_in;
+                }
+                line[x] = c;
+            }
+
+            /* 文字叠层：品牌 / 日期 / 星期；未校时显示 SYNC */
+            watch_text_row(line, y, (LCD_H_RES - 4 * 8) / 2, 12, 1, "TANK", c_date);
+            if (time_known) {
+                watch_text_row(line, y, (LCD_H_RES - 5 * 16) / 2, 220, 2, date, c_date);
+                watch_text_row(line, y, (LCD_H_RES - 3 * 8) / 2, 246, 1, dow_s, c_date);
+            } else {
+                watch_text_row(line, y, (LCD_H_RES - 4 * 8) / 2, 232, 1, "SYNC", c_sync);
+            }
+        }
+        esp_lcd_panel_draw_bitmap(s_panel, 0, y0, LCD_H_RES, y0 + rows, s_watch_buf);
+        vTaskDelay(pdMS_TO_TICKS(1));
+    }
     lcd_draw_unlock();
     return ESP_OK;
 }

@@ -15,3 +15,5 @@ dependencies:
   #   # All dependencies of `main` are public by default.
   #   public: true
   espressif/led_strip: '*'
+  lvgl/lvgl: ==8.3.11
+  espressif/esp_lvgl_port: ==1.4.0

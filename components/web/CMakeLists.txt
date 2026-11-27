@@ -3,5 +3,5 @@
 idf_component_register(
     SRCS "morse_http.c"
     INCLUDE_DIRS "include"
-    REQUIRES board wifi esp_http_server morse buzzer lcd mqtt_lan
+    REQUIRES board wifi esp_http_server morse buzzer lcd mqtt_lan watch
 )

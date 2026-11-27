@@ -29,6 +29,14 @@ menu "学习示例开关 (Demo Features)"
             编译 tank_rgb565.c（约数百 KB Flash），网页 /tank。
             学习屏驱时可只开 DEMO_LCD、关掉本项以加快编译、缩小固件。
 
+    config DEMO_WATCH
+        bool "手表表盘 (ST7789 模拟时钟)"
+        depends on DEMO_LCD
+        default y
+        help
+            网页 /watch；打开页面后自动接管 ST7789 显示模拟表盘，
+            时间优先用 NTP 校正，也可用网页按钮把手机时间同步过去。
+
     config DEMO_MQTT
         bool "MQTT 局域网测试"
         default y

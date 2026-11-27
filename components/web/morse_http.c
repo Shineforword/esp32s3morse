@@ -28,11 +28,15 @@
 #if CONFIG_DEMO_MQTT
 #include "mqtt_lan.h"
 #endif
+#if CONFIG_DEMO_WATCH
+#include "watch.h"
+#endif
 
 #include "esp_http_server.h"
 #include "esp_log.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const char *TAG = "morse_http";
@@ -51,6 +55,7 @@ static const char DASHBOARD_HTML[] =
     ".grid{display:grid;grid-template-columns:1fr;gap:14px;margin-top:18px;}"
     "@media(min-width:480px){.grid{grid-template-columns:1fr 1fr;}}"
     ".card.lcd h2{color:#5b21b6;}"
+    ".card.watch h2{color:#b45309;}"
     ".card{background:#fff;border-radius:14px;padding:16px;box-shadow:0 2px 10px rgba(0,0,0,.07);"
     "text-decoration:none;color:inherit;display:block;border:1px solid #e1e4e8;transition:transform .08s;}"
     ".card:active{transform:scale(0.98);}"
@@ -77,6 +82,11 @@ static const char DASHBOARD_HTML[] =
 #if CONFIG_DEMO_TANK
     "<a class=\"card lcd\" href=\"/tank\"><h2>全屏 Tank</h2>"
     "<p>将 tank.png 缩放铺满 240×280 后整屏显示（首次会初始化 SPI）。</p><span class=\"go\">点击进入 →</span></a>"
+#endif
+#if CONFIG_DEMO_WATCH
+    "<a class=\"card watch\" href=\"/watch\"><h2>手表表盘</h2>"
+    "<p>ST7789 模拟时钟：时标、三针、日期与径向渐变表盘，支持 NTP/手机校时。</p>"
+    "<span class=\"go\">点击进入 →</span></a>"
 #endif
 #if CONFIG_DEMO_MQTT
     "<a class=\"card\" href=\"/mqtt\"><h2>MQTT Hello（香橙派）</h2>"
@@ -796,6 +806,117 @@ static esp_err_t play_post_handler(httpd_req_t *req)
 #endif /* CONFIG_DEMO_MORSE */
 
 
+#if CONFIG_DEMO_WATCH
+static const char WATCH_PAGE_HTML[] =
+    "<!DOCTYPE html><html><head><meta charset=\"utf-8\">"
+    "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+    "<title>Watch</title>"
+    "<style>"
+    "body{font-family:system-ui,sans-serif;padding:16px;max-width:520px;margin:auto;background:#0b1020;color:#e8eeff;}"
+    "h1{font-size:1.35rem;}"
+    ".hint{color:#93a4c8;font-size:14px;line-height:1.5;}"
+    "#clock{font-family:ui-monospace,monospace;font-size:54px;letter-spacing:2px;text-align:center;margin:20px 0 4px;}"
+    "#date{text-align:center;color:#93a4c8;font-size:15px;margin-bottom:20px;}"
+    ".row{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;}"
+    "button{flex:1;min-width:140px;padding:13px;border-radius:12px;border:none;font-size:15px;background:#1c2a4a;color:#e8eeff;}"
+    "#start{background:#2f6bff;}"
+    "#sync{background:#b45309;}"
+    "#msg{color:#9fb3d9;font-size:13px;margin-top:12px;min-height:1.2em;}"
+    "</style></head><body>"
+    "<p class=\"nav\"><a href=\"/\" style=\"color:#8fb3ff\">← 功能首页</a></p>"
+    "<h1>手表表盘</h1>"
+    "<p class=\"hint\">板载 ST7789 显示模拟表盘（NTP 自动校时；没联网时可用下方按钮把手机时间同步过去）。</p>"
+    "<div id=\"clock\">--:--:--</div><div id=\"date\">----</div>"
+    "<div class=\"row\"><button id=\"start\">开启表盘</button><button id=\"stop\">停止</button></div>"
+    "<div class=\"row\"><button id=\"sync\">同步手机时间到板子</button></div>"
+    "<div id=\"msg\"></div>"
+    "<script>"
+    "const W=['日','一','二','三','四','五','六'];"
+    "function pad(n){return (n<10?'0':'')+n;}"
+    "function tick(){var d=new Date();"
+    "document.getElementById('clock').textContent=pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds());"
+    "document.getElementById('date').textContent=(d.getMonth()+1)+'月'+d.getDate()+'日 星期'+W[d.getDay()];}"
+    "setInterval(tick,250);tick();"
+    "function msg(t){document.getElementById('msg').textContent=t;}"
+    "function post(u,b){return fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})}).then(function(r){return r.json();});}"
+    "document.getElementById('start').onclick=function(){post('/api/watch_start').then(function(){msg('已开启表盘');}).catch(function(){msg('请求失败');});};"
+    "document.getElementById('stop').onclick=function(){post('/api/watch_stop').then(function(){msg('已停止');}).catch(function(){msg('请求失败');});};"
+    "document.getElementById('sync').onclick=function(){var d=new Date();"
+    "post('/api/watch_time',{y:d.getFullYear(),mo:d.getMonth()+1,d:d.getDate(),h:d.getHours(),m:d.getMinutes(),s:d.getSeconds()})"
+    ".then(function(j){msg(j.ok?'已同步 '+j.time:'同步失败');}).catch(function(){msg('同步失败');});};"
+    "post('/api/watch_start').then(function(){msg('表盘已自动开启');}).catch(function(){});"
+    "</script></body></html>";
+
+static esp_err_t watch_page_get_handler(httpd_req_t *req)
+{
+    httpd_resp_set_type(req, "text/html");
+    return httpd_resp_send(req, WATCH_PAGE_HTML, HTTPD_RESP_USE_STRLEN);
+}
+
+static esp_err_t watch_start_post_handler(httpd_req_t *req)
+{
+    watch_start();
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true,\"running\":true}");
+}
+
+static esp_err_t watch_stop_post_handler(httpd_req_t *req)
+{
+    watch_stop();
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true,\"running\":false}");
+}
+
+static int watch_json_int(const char *body, const char *key, int def)
+{
+    char pat[24];
+    snprintf(pat, sizeof(pat), "\"%s\"", key);
+    const char *p = strstr(body, pat);
+    if (!p) {
+        return def;
+    }
+    p = strchr(p + strlen(pat), ':');
+    if (!p) {
+        return def;
+    }
+    return (int)strtol(p + 1, NULL, 10);
+}
+
+static esp_err_t watch_time_post_handler(httpd_req_t *req)
+{
+    char body[160];
+    int n = httpd_req_recv(req, body, sizeof(body) - 1);
+    if (n <= 0) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        httpd_resp_set_type(req, "application/json");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"body\"}");
+    }
+    body[n] = '\0';
+
+    int y = watch_json_int(body, "y", 0);
+    int mo = watch_json_int(body, "mo", 0);
+    int d = watch_json_int(body, "d", 0);
+    int h = watch_json_int(body, "h", -1);
+    int mi = watch_json_int(body, "m", -1);
+    int s = watch_json_int(body, "s", -1);
+    if (h < 0 || h > 23 || mi < 0 || mi > 59 || s < 0 || s > 59) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        httpd_resp_set_type(req, "application/json");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"bad time\"}");
+    }
+    if (!watch_set_time(y, mo, d, h, mi, s)) {
+        httpd_resp_set_status(req, "400 Bad Request");
+        httpd_resp_set_type(req, "application/json");
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"set failed\"}");
+    }
+
+    char out[80];
+    snprintf(out, sizeof(out), "{\"ok\":true,\"time\":\"%02d:%02d:%02d\"}", h, mi, s);
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, out);
+}
+#endif /* CONFIG_DEMO_WATCH */
+
 void morse_http_start(void)
 {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
@@ -826,6 +947,16 @@ void morse_http_start(void)
 #if CONFIG_DEMO_MQTT
         httpd_uri_t mqtt_page = {.uri = "/mqtt", .method = HTTP_GET, .handler = mqtt_page_get_handler, .user_ctx = NULL};
         httpd_register_uri_handler(server, &mqtt_page);
+#endif
+#if CONFIG_DEMO_WATCH
+        httpd_uri_t watch_page = {.uri = "/watch", .method = HTTP_GET, .handler = watch_page_get_handler, .user_ctx = NULL};
+        httpd_register_uri_handler(server, &watch_page);
+        httpd_uri_t watch_start = {.uri = "/api/watch_start", .method = HTTP_POST, .handler = watch_start_post_handler, .user_ctx = NULL};
+        httpd_register_uri_handler(server, &watch_start);
+        httpd_uri_t watch_stop = {.uri = "/api/watch_stop", .method = HTTP_POST, .handler = watch_stop_post_handler, .user_ctx = NULL};
+        httpd_register_uri_handler(server, &watch_stop);
+        httpd_uri_t watch_time = {.uri = "/api/watch_time", .method = HTTP_POST, .handler = watch_time_post_handler, .user_ctx = NULL};
+        httpd_register_uri_handler(server, &watch_time);
 #endif
         httpd_uri_t fav = {.uri = "/favicon.ico", .method = HTTP_GET, .handler = favicon_get_handler, .user_ctx = NULL};
         httpd_register_uri_handler(server, &fav);

@@ -25,3 +25,6 @@ bool watch_set_time(int year, int month, int day, int hour, int minute, int seco
 
 /** 读取当前本地时间，指针可为 NULL。 */
 void watch_get_time(int *hour, int *minute, int *second);
+
+/** 设置表盘底部状态行（如 MQTT 推送的服务器状态；过长会被 LVGL 截断）。 */
+void watch_set_status(const char *text);

@@ -26,6 +26,7 @@ static lv_meter_indicator_t *s_needle_m;
 static lv_meter_indicator_t *s_needle_s;
 static lv_obj_t *s_date;
 static lv_obj_t *s_weekday;
+static lv_obj_t *s_status;
 
 #define DIAL_SIZE 224
 #define DIAL_OFF_Y (-4)
@@ -106,6 +107,15 @@ static void make_dial(void)
     lv_obj_set_style_text_color(s_weekday, lv_color_hex(0x6f86b8), 0);
     lv_label_set_text(s_weekday, "");
     lv_obj_align(s_weekday, LV_ALIGN_CENTER, 0, DIAL_OFF_Y + 80);
+
+    /* 状态行：MQTT 推送的服务器状态（表盘下方空白处） */
+    s_status = lv_label_create(scr);
+    lv_obj_set_style_text_font(s_status, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(s_status, lv_color_hex(0x58d6ff), 0);
+    lv_obj_set_width(s_status, LCD_H_RES - 16);
+    lv_label_set_long_mode(s_status, LV_LABEL_LONG_DOT);
+    lv_label_set_text(s_status, "MQTT --");
+    lv_obj_align(s_status, LV_ALIGN_CENTER, 0, 124);
 }
 
 esp_err_t ui_watch_init(void)
@@ -183,5 +193,17 @@ void ui_watch_update(int hour, int minute, int second, int month, int day, int d
         lv_label_set_text(s_weekday, "");
     }
 
+    lvgl_port_unlock();
+}
+
+void ui_watch_set_status(const char *text)
+{
+    if (!s_inited || !text) {
+        return;
+    }
+    if (!lvgl_port_lock(200)) {
+        return;
+    }
+    lv_label_set_text(s_status, text);
     lvgl_port_unlock();
 }

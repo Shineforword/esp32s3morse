@@ -61,6 +61,8 @@
 #define MQTT_BROKER_URI       "mqtt://192.168.101.73:1883"
 #define MQTT_TEST_TOPIC       "test/hello"
 #define MQTT_TEST_PAYLOAD     "Hello world"
+/** 服务器定时推送状态到该主题：{"text":"24.5C L0.80 M42%"}，表盘底部显示 */
+#define MQTT_STATUS_TOPIC     "esp32/status"
 /* 板端 Mosquitto 若只监听 127.0.0.1，局域网设备连不上；需在 mosquitto.conf 增加对 0.0.0.0 或网卡 IP 的 listener。 */
 
 /* -------------------------------------------------------------------------- */

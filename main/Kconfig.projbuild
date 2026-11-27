@@ -37,6 +37,14 @@ menu "学习示例开关 (Demo Features)"
             网页 /watch；打开页面后自动接管 ST7789 显示模拟表盘，
             时间优先用 NTP 校正，也可用网页按钮把手机时间同步过去。
 
+    config DEMO_STATUS
+        bool "MQTT 订阅状态 (显示在表盘)"
+        depends on DEMO_WATCH
+        default y
+        help
+            常驻订阅 esp32/status，把服务器（香橙派/Node-RED）发来的
+            {"text":"..."} 显示在表盘底部；纯文本 payload 也会直接显示。
+
     config DEMO_MQTT
         bool "MQTT 局域网测试"
         default y

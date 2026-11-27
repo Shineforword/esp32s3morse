@@ -17,6 +17,7 @@
 #include "esp_sntp.h"
 
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 
 #include <stdlib.h>
@@ -31,6 +32,12 @@ static volatile bool s_manual_known;
 static bool s_started;
 static int s_last_sec = -1;
 
+/** 状态行（MQTT 推送）：mqtt 任务写、watch 任务读，用互斥量保护 */
+static char s_status[80];
+static volatile int s_status_gen;
+static int s_applied_gen = -1;
+static SemaphoreHandle_t s_status_mx;
+
 static void watch_task(void *arg)
 {
     (void)arg;
@@ -44,6 +51,16 @@ static void watch_task(void *arg)
                 bool known = (tmv.tm_year + 1900) >= 2024 || s_manual_known;
                 ui_watch_update(tmv.tm_hour, tmv.tm_min, tmv.tm_sec, tmv.tm_mon + 1, tmv.tm_mday,
                                 tmv.tm_wday, known);
+            }
+            if (s_status_mx && s_status_gen != s_applied_gen) {
+                char tmp[80];
+                if (xSemaphoreTake(s_status_mx, 0) == pdTRUE) {
+                    memcpy(tmp, s_status, sizeof(tmp));
+                    tmp[sizeof(tmp) - 1] = '\0';
+                    s_applied_gen = s_status_gen;
+                    xSemaphoreGive(s_status_mx);
+                    ui_watch_set_status(tmp);
+                }
             }
         }
         vTaskDelay(pdMS_TO_TICKS(200));
@@ -60,6 +77,12 @@ void watch_init(void)
     esp_sntp_setoperatingmode(ESP_SNTP_OPMODE_POLL);
     esp_sntp_setservername(0, "ntp.aliyun.com");
     esp_sntp_init();
+
+    s_status_mx = xSemaphoreCreateMutex();
+    if (s_status_mx == NULL) {
+        ESP_LOGW(TAG, "status mutex create failed");
+    }
+    s_applied_gen = -1;
 
     BaseType_t ok = xTaskCreate(watch_task, "watch", 4096, NULL, 4, NULL);
     if (ok != pdPASS) {
@@ -79,6 +102,7 @@ void watch_start(void)
         s_started = true;
     }
     s_last_sec = -1;
+    s_applied_gen = -1; /* 重新应用最近一次状态行 */
     s_running = true;
 }
 
@@ -146,4 +170,18 @@ void watch_get_time(int *hour, int *minute, int *second)
     if (second) {
         *second = tmv.tm_sec;
     }
+}
+
+void watch_set_status(const char *text)
+{
+    if (!text || !s_status_mx) {
+        return;
+    }
+    if (xSemaphoreTake(s_status_mx, pdMS_TO_TICKS(50)) != pdTRUE) {
+        return;
+    }
+    strncpy(s_status, text, sizeof(s_status) - 1);
+    s_status[sizeof(s_status) - 1] = '\0';
+    s_status_gen++;
+    xSemaphoreGive(s_status_mx);
 }

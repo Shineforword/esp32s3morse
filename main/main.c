@@ -13,6 +13,10 @@
 #include "watch.h"
 #endif
 
+#if CONFIG_DEMO_STATUS
+#include "mqtt_rx.h"
+#endif
+
 #include "esp_err.h"
 #include "esp_log.h"
 #include "nvs_flash.h"
@@ -52,6 +56,11 @@ void app_main(void)
 #if CONFIG_DEMO_WATCH
     /* 表盘：NTP + 手动校时；打开 /watch 页面后自动开始显示 */
     watch_init();
+#endif
+
+#if CONFIG_DEMO_STATUS
+    /* 常驻订阅服务器状态，推到表盘底部 */
+    mqtt_rx_init();
 #endif
 
     ESP_LOGI(TAG, "ready (morse=%d music=%d lcd=%d tank=%d mqtt=%d)",

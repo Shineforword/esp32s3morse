@@ -113,6 +113,7 @@ static void make_dial(void)
     lv_obj_set_style_text_font(s_status, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_color(s_status, lv_color_hex(0x58d6ff), 0);
     lv_obj_set_width(s_status, LCD_H_RES - 16);
+    lv_obj_set_style_text_align(s_status, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_long_mode(s_status, LV_LABEL_LONG_DOT);
     lv_label_set_text(s_status, "MQTT --");
     lv_obj_align(s_status, LV_ALIGN_CENTER, 0, 124);

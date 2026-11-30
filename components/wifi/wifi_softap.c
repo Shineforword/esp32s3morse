@@ -43,6 +43,17 @@ static void ip_event_handler(void *arg, esp_event_base_t event_base, int32_t eve
     }
 }
 
+/** STA 掉线后自动重连（esp_wifi_connect 只在启动时调用一次，断开不会自动重试） */
+static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data)
+{
+    (void)arg;
+    (void)event_data;
+    if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
+        ESP_LOGW(TAG, "STA 断开，自动重连");
+        esp_wifi_connect();
+    }
+}
+
 bool wifi_sta_lan_is_configured(void)
 {
 #if CONFIG_DEMO_MQTT
@@ -80,6 +91,8 @@ void wifi_softap_init(void)
         s_sta_ip_group = xEventGroupCreate();
         ESP_ERROR_CHECK(esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP,
                                                               &ip_event_handler, NULL, NULL));
+        ESP_ERROR_CHECK(esp_event_handler_instance_register(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED,
+                                                              &wifi_event_handler, NULL, NULL));
     }
 
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();

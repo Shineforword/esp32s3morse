@@ -15,6 +15,7 @@
 #include "esp_lvgl_port.h"
 #include "lvgl.h"
 
+#include <math.h>
 #include <stdio.h>
 
 static const char *TAG = "ui";
@@ -72,12 +73,46 @@ static void make_dial(void)
 
     lv_meter_scale_t *scale = lv_meter_add_scale(s_meter);
     lv_meter_set_scale_ticks(s_meter, scale, 60, 1, 7, lv_color_hex(0x26365c));
-    lv_meter_set_scale_major_ticks(s_meter, scale, 5, 2, 13, lv_color_hex(0xc8d6ff), 0);
+    /* 主刻度关掉：LVGL 主刻度会强制带数字（0/5/10…55），与罗马数字重叠 */
+    lv_meter_set_scale_major_ticks(s_meter, scale, 0, 0, 0, lv_color_hex(0xc8d6ff), 0);
     lv_meter_set_scale_range(s_meter, scale, 0, 60, 360, 270);
 
-    s_needle_h = lv_meter_add_needle_line(s_meter, scale, 6, lv_color_hex(0xeaf1ff), -57);
-    s_needle_m = lv_meter_add_needle_line(s_meter, scale, 3, lv_color_hex(0xeaf1ff), -34);
-    s_needle_s = lv_meter_add_needle_line(s_meter, scale, 2, lv_color_hex(0xff5a3c), -20);
+    s_needle_h = lv_meter_add_needle_line(s_meter, scale, 6, lv_color_hex(0xeaf1ff), -62);
+    s_needle_m = lv_meter_add_needle_line(s_meter, scale, 3, lv_color_hex(0xeaf1ff), -40);
+    s_needle_s = lv_meter_add_needle_line(s_meter, scale, 2, lv_color_hex(0xff5a3c), -32);
+
+    /* 罗马数字时标：放在刻度内侧（半径 88），避免与指针相撞 */
+    static const char *k_roman[12] = {"XII", "I",  "II",  "III", "IV", "V",
+                                      "VI",  "VII", "VIII", "IX", "X",  "XI"};
+    for (int i = 0; i < 12; i++) {
+        lv_obj_t *lbl = lv_label_create(scr);
+        lv_obj_set_style_text_font(lbl, &lv_font_montserrat_14, 0);
+        lv_obj_set_style_text_color(lbl, lv_color_hex(0x9fb3d9), 0);
+        lv_label_set_text(lbl, k_roman[i]);
+        float a = (float)i * 30.0f * 3.14159265f / 180.0f;
+        int dx = (int)(sinf(a) * 88.0f);
+        int dy = (int)(-cosf(a) * 88.0f);
+        lv_obj_align(lbl, LV_ALIGN_CENTER, dx, DIAL_OFF_Y + dy);
+    }
+
+    /* 12/3/6/9 位置加强刻度（手动画 4 条：LVGL 主刻度会强制带数字） */
+    const int cx = LCD_H_RES / 2;
+    const int cy = LCD_V_RES / 2 + DIAL_OFF_Y;
+    const int r_out = 112, r_in = 96, len = r_out - r_in, th = 6;
+    const int px[4] = {cx - th / 2, cx - th / 2, cx + r_in, cx - r_out};
+    const int py[4] = {cy - r_out, cy + r_in, cy - th / 2, cy - th / 2};
+    const int pw[4] = {th, th, len, len};
+    const int ph[4] = {len, len, th, th};
+    for (int i = 0; i < 4; i++) {
+        lv_obj_t *t = lv_obj_create(scr);
+        lv_obj_remove_style_all(t);
+        lv_obj_set_size(t, pw[i], ph[i]);
+        lv_obj_set_pos(t, px[i], py[i]);
+        lv_obj_set_style_radius(t, 1, 0);
+        lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(t, lv_color_hex(0x26365c), 0);
+        lv_obj_clear_flag(t, LV_OBJ_FLAG_SCROLLABLE);
+    }
 
     /* 中心帽 */
     lv_obj_t *cap = lv_obj_create(scr);
@@ -88,25 +123,18 @@ static void make_dial(void)
     lv_obj_set_style_bg_opa(cap, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(cap, lv_color_hex(0xff5a3c), 0);
 
-    /* 品牌 */
-    lv_obj_t *brand = lv_label_create(scr);
-    lv_obj_set_style_text_font(brand, &lv_font_montserrat_14, 0);
-    lv_obj_set_style_text_color(brand, lv_color_hex(0x3d5a8f), 0);
-    lv_label_set_text(brand, "TANK");
-    lv_obj_align(brand, LV_ALIGN_CENTER, 0, DIAL_OFF_Y - 74);
-
     /* 日期 / 星期 */
     s_date = lv_label_create(scr);
     lv_obj_set_style_text_font(s_date, &lv_font_montserrat_20, 0);
     lv_obj_set_style_text_color(s_date, lv_color_hex(0x9fb3d9), 0);
     lv_label_set_text(s_date, "--/--");
-    lv_obj_align(s_date, LV_ALIGN_CENTER, 0, DIAL_OFF_Y + 52);
+    lv_obj_align(s_date, LV_ALIGN_CENTER, 0, DIAL_OFF_Y + 42);
 
     s_weekday = lv_label_create(scr);
     lv_obj_set_style_text_font(s_weekday, &lv_font_montserrat_14, 0);
     lv_obj_set_style_text_color(s_weekday, lv_color_hex(0x6f86b8), 0);
     lv_label_set_text(s_weekday, "");
-    lv_obj_align(s_weekday, LV_ALIGN_CENTER, 0, DIAL_OFF_Y + 80);
+    lv_obj_align(s_weekday, LV_ALIGN_CENTER, 0, DIAL_OFF_Y + 64);
 
     /* 状态行：MQTT 推送的服务器状态（表盘下方空白处） */
     s_status = lv_label_create(scr);

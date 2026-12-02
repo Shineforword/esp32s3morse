@@ -11,7 +11,7 @@
 #include <stdint.h>
 
 /** 手机搜到的 Wi‑Fi 名称 */
-#define WIFI_SSID      "ESP32-Morse"
+#define WIFI_SSID      "Sirius"
 
 /** 空字符串 = 开放热点（无密码，WIFI_AUTH_OPEN）；若设密码须 ≥8 位以用 WPA2 */
 #define WIFI_PASS      ""

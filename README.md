@@ -5,7 +5,7 @@
 
 本工程在 ESP-IDF `hello_world` 基础上，实现 **手机连板子热点 → 浏览器控制板载 WS2812**：
 
-- **Wi‑Fi SoftAP**：SSID `ESP32-Morse`，**开放热点、无密码**（可在 `components/wifi/include/wifi_softap.h` 中改 `WIFI_SSID`；若要加密，将 `WIFI_PASS` 设为至少 8 位）
+- **Wi‑Fi SoftAP**：SSID `Sirius`，**开放热点、无密码**（可在 `components/wifi/include/wifi_softap.h` 中改 `WIFI_SSID`；若要加密，将 `WIFI_PASS` 设为至少 8 位）
 - **内置网页**：短按大按钮 = 点（·），长按（≥280ms）= 划（—）；另有「字母间 /」「单词间 //」「退格」「清空」「发送播放」
 - **灯效**：常态 **黄灯**；**每输入一个点/划**会请求 `POST /api/preview`，板子 **点红灯、划绿灯** 闪一下（与整段播放互斥）；点「发送播放」后整段 **点红划绿** 按摩斯播放，结束回黄灯
 - **无源蜂鸣器（可选）**：`app_config.h` 中 `MORSE_BUZZER_GPIO`（默认 **GPIO4**）接三脚模块的 **I/O**，**VCC→3V3**、**GND→GND**；用 **LEDC PWM** 发声，与点/划亮灯时间同步。低电平导通模块设 `MORSE_BUZZER_ACTIVE_LOW 1`，否则试 `0`。不用蜂鸣器将 `MORSE_BUZZER_GPIO` 设为 **-1**
@@ -90,7 +90,7 @@ idf.py -p /dev/cu.wchusbserial10 build flash monitor
 - **Flash 大小**：该板通常是 **16MB Flash**。如果你曾见过 “检测到 16MB 但镜像头是 2MB” 的警告，去 `idf.py menuconfig` 里把 `Serial flasher config -> Flash size` 设为 **16MB**。
 - **组件依赖（led_strip）**：本工程使用 `led_strip`（通过组件管理器下载到 `managed_components/`）。首次构建需要能访问组件仓库；若环境提示缓存目录问题，确保 `~/Library/Caches/Espressif/ComponentManager` 可创建。
 - **GPIO48**：若换板不亮，修改 `app_config.h` 中的 `MORSE_LED_GPIO`。
-- **打不开网页**：确认手机已连上 `ESP32-Morse`，关闭「仅使用 Wi‑Fi 时禁止 HTTP」类设置；本服务为 **明文 HTTP**，非 HTTPS。
+- **打不开网页**：确认手机已连上 `Sirius`，关闭「仅使用 Wi‑Fi 时禁止 HTTP」类设置；本服务为 **明文 HTTP**，非 HTTPS。
 - **431 Request Header Fields Too Large**：手机浏览器请求头（Cookie 等）可能很长。本工程已在 `sdkconfig` 将 `CONFIG_HTTPD_MAX_REQ_HDR_LEN` / `CONFIG_HTTPD_MAX_URI_LEN` 提到 **2048**；若仍出现可再在 `menuconfig → Component config → HTTP Server` 里加大。
 - **`httpd` 栈溢出 / 发送播放死机**：`play` 响应拼装曾占用过大栈空间；已在 `morse_http.c` 加大 `httpd` 任务栈（`stack_size=16384`）并把 JSON 缓冲改为静态区。若仍异常可把 `CONFIG_HTTPD_MAX_URI_LEN` 再加大或精简请求并发。
 - **连续发送**：播放请求进队列（默认 4 条），队列满时接口返回 `queue full`。

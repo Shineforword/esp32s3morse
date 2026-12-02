@@ -1,6 +1,6 @@
 # WiFi OTA 可执行方案
 
-面向本仓库（ESP32-S3、ESP-IDF v5.1.2、16MB Flash、SoftAP `ESP32-Morse` + 可选 APSTA）。  
+面向本仓库（ESP32-S3、ESP-IDF v5.1.2、16MB Flash、SoftAP `Sirius` + 可选 APSTA）。  
 **当前固件尚未实现 OTA**；本文是按本工程现状可直接落地的方案：改什么、怎么触发、如何防半砖、踩坑怎么处理。
 
 相关文档：[工程结构.md](工程结构.md)、[调试编译烧录.md](调试编译烧录.md)。
@@ -258,9 +258,9 @@ python3 -m http.server 8080
 
 ### 2.1 方式 A：Web 网页触发（连 SoftAP）
 
-适用：手机/电脑连 `ESP32-Morse`，**不依赖路由器**。
+适用：手机/电脑连 `Sirius`，**不依赖路由器**。
 
-1. 手机连热点 `ESP32-Morse`（开放热点时无密码）。
+1. 手机连热点 `Sirius`（开放热点时无密码）。
 2. 浏览器打开 `http://192.168.4.1/ota`（或首页卡片）。
 3. 选择本机上的 `esp32s3_morse.bin`，点「开始升级」。
 4. 前端用 `fetch` **直接 POST 二进制**（推荐）：

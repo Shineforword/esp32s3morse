@@ -54,8 +54,9 @@ void app_main(void)
     morse_http_start();
 
 #if CONFIG_DEMO_WATCH
-    /* 表盘：NTP + 手动校时；打开 /watch 页面后自动开始显示 */
+    /* 表盘：NTP + 手动校时；上电即显示（默认项目） */
     watch_init();
+    watch_start();
 #endif
 
 #if CONFIG_DEMO_STATUS

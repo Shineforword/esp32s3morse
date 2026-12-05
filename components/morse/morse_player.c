@@ -16,6 +16,9 @@
 #include "morse_decode.h"
 #if CONFIG_DEMO_LCD
 #include "lcd_st7789.h"
+#if CONFIG_DEMO_WATCH
+#include "watch.h"
+#endif
 #endif
 
 #include "esp_log.h"
@@ -163,6 +166,9 @@ static void morse_player_task(void *arg)
         {
             char dec[128];
             morse_decode_pattern(msg.pattern, dec, sizeof(dec));
+#if CONFIG_DEMO_WATCH
+            watch_stop(); /* 表盘会持续刷新覆盖摩斯上屏 */
+#endif
             /* LCD 在占灯互斥锁之前刷完，避免长时间占锁；SPI 与 WiFi 共存靠 lcd 内 yield + 互斥 */
             (void)lcd_st7789_show_morse_live(msg.pattern, dec);
         }

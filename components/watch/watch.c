@@ -104,6 +104,7 @@ void watch_start(void)
     s_last_sec = -1;
     s_applied_gen = -1; /* 重新应用最近一次状态行 */
     s_running = true;
+    ui_watch_redraw_all(); /* 从直绘页面切回时清除残留 */
 }
 
 void watch_stop(void)

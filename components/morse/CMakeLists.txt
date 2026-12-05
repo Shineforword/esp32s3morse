@@ -7,5 +7,5 @@ endif()
 idf_component_register(
     SRCS ${srcs}
     INCLUDE_DIRS "include"
-    REQUIRES board buzzer led_strip freertos lcd
+    REQUIRES board buzzer led_strip freertos lcd watch
 )

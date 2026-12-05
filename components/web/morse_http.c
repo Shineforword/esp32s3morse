@@ -539,6 +539,9 @@ static esp_err_t lcd_hello_post_handler(httpd_req_t *req)
         }
     }
 
+#if CONFIG_DEMO_WATCH
+    watch_stop(); /* 表盘运行时会覆盖直绘页面 */
+#endif
     esp_err_t e = lcd_st7789_show_hello();
     if (e != ESP_OK) {
         httpd_resp_set_type(req, "application/json");
@@ -606,6 +609,9 @@ static esp_err_t lcd_tank_post_handler(httpd_req_t *req)
         }
     }
 
+#if CONFIG_DEMO_WATCH
+    watch_stop(); /* 表盘运行时会覆盖直绘页面 */
+#endif
     esp_err_t e = lcd_st7789_show_tank();
     if (e != ESP_OK) {
         httpd_resp_set_type(req, "application/json");

@@ -15,3 +15,6 @@ void ui_watch_update(int hour, int minute, int second, int month, int day, int d
 
 /** 更新表盘底部状态行（MQTT 服务器状态）。 */
 void ui_watch_set_status(const char *text);
+
+/** 整屏重绘表盘（从直绘页面切回表盘时清除残留）。 */
+void ui_watch_redraw_all(void);

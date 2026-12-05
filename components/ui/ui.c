@@ -11,6 +11,9 @@
 #include "app_config.h"
 #include "lcd_st7789.h"
 
+#include "esp_heap_caps.h"
+#include "esp_lcd_panel_io.h"
+#include "esp_lcd_panel_ops.h"
 #include "esp_log.h"
 #include "esp_lvgl_port.h"
 #include "lvgl.h"
@@ -20,6 +23,11 @@
 
 static const char *TAG = "ui";
 
+/* 由 heart_img.c 提供（22x22 红/黄/绿心形 + alpha，颜色已烘进像素） */
+extern const lv_img_dsc_t heart_red_icon;
+extern const lv_img_dsc_t heart_yellow_icon;
+extern const lv_img_dsc_t heart_green_icon;
+
 static bool s_inited;
 static lv_obj_t *s_meter;
 static lv_meter_indicator_t *s_needle_h;
@@ -28,9 +36,97 @@ static lv_meter_indicator_t *s_needle_s;
 static lv_obj_t *s_date;
 static lv_obj_t *s_weekday;
 static lv_obj_t *s_status;
+static lv_obj_t *s_heart;
+static int s_heart_mode = -1; /* 0 隐藏 1 红常亮 2 黄呼吸 3 绿常亮 */
 
 #define DIAL_SIZE 224
 #define DIAL_OFF_Y (-4)
+
+/* ---- 左上角心形指示灯 ---- */
+static void heart_opa_anim_cb(void *var, int32_t v)
+{
+    lv_obj_set_style_opa((lv_obj_t *)var, (lv_opa_t)v, 0);
+}
+
+static int heart_mode_for(int hour, int minute)
+{
+    int t = hour * 60 + minute;
+    if (t >= 480 && t < 710) {
+        return 1; /* 08:00-11:50 红常亮 */
+    }
+    if (t >= 710 && t < 720) {
+        return 2; /* 11:50-12:00 黄呼吸 */
+    }
+    if (t >= 720 && t < 805) {
+        return 3; /* 12:00-13:25 绿常亮 */
+    }
+    if (t >= 805 && t < 810) {
+        return 2; /* 13:25-13:30 黄呼吸 */
+    }
+    if (t >= 810 && t < 1050) {
+        return 1; /* 13:30-17:30 红常亮 */
+    }
+    return 0;
+}
+
+static void heart_apply(int mode)
+{
+    if (mode == s_heart_mode) {
+        return;
+    }
+    s_heart_mode = mode;
+    lv_anim_del(s_heart, heart_opa_anim_cb);
+    if (mode == 0) {
+        lv_obj_add_flag(s_heart, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    lv_obj_clear_flag(s_heart, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_style_opa(s_heart, LV_OPA_COVER, 0);
+    if (mode == 1) {
+        lv_img_set_src(s_heart, &heart_red_icon);
+    } else if (mode == 3) {
+        lv_img_set_src(s_heart, &heart_green_icon);
+    } else {
+        lv_img_set_src(s_heart, &heart_yellow_icon);
+    }
+    if (mode == 2) {
+        lv_anim_t a;
+        lv_anim_init(&a);
+        lv_anim_set_var(&a, s_heart);
+        lv_anim_set_exec_cb(&a, heart_opa_anim_cb);
+        lv_anim_set_values(&a, LV_OPA_COVER, 40);
+        lv_anim_set_time(&a, 1200);
+        lv_anim_set_playback_time(&a, 1200);
+        lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+        lv_anim_set_path_cb(&a, lv_anim_path_ease_in_out);
+        lv_anim_start(&a);
+    }
+}
+
+/* ---- 自定义显示驱动：面板硬件反相（INVOFF 无效），刷屏时软件反相补偿 ---- */
+static lv_disp_draw_buf_t s_draw_buf;
+static lv_disp_drv_t s_disp_drv;
+static lv_color_t *s_buf1;
+static lv_color_t *s_buf2;
+
+static bool ui_color_done_cb(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t *edata, void *user_ctx)
+{
+    (void)io;
+    (void)edata;
+    lv_disp_flush_ready((lv_disp_drv_t *)user_ctx);
+    return false;
+}
+
+static void ui_flush_cb(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *px_map)
+{
+    (void)drv;
+    int n = (area->x2 - area->x1 + 1) * (area->y2 - area->y1 + 1);
+    for (int i = 0; i < n; i++) {
+        px_map[i].full = (uint16_t)(~px_map[i].full);
+    }
+    esp_lcd_panel_draw_bitmap(lcd_st7789_get_panel(), area->x1, area->y1, area->x2 + 1, area->y2 + 1,
+                              px_map);
+}
 
 static void make_dial(void)
 {
@@ -145,6 +241,13 @@ static void make_dial(void)
     lv_label_set_long_mode(s_status, LV_LABEL_LONG_DOT);
     lv_label_set_text(s_status, "MQTT --");
     lv_obj_align(s_status, LV_ALIGN_CENTER, 0, 124);
+
+    /* 左上角心形指示灯：默认隐藏，不占表盘布局；右移下移避开屏幕黑边 */
+    s_heart = lv_img_create(scr);
+    lv_img_set_src(s_heart, &heart_red_icon);
+    lv_obj_set_pos(s_heart, 18, 12);
+    lv_obj_add_flag(s_heart, LV_OBJ_FLAG_HIDDEN);
+    s_heart_mode = 0;
 }
 
 esp_err_t ui_watch_init(void)
@@ -165,24 +268,28 @@ esp_err_t ui_watch_init(void)
         return err;
     }
 
-    lvgl_port_display_cfg_t disp_cfg = {0};
-    disp_cfg.io_handle = lcd_st7789_get_panel_io();
-    disp_cfg.panel_handle = lcd_st7789_get_panel();
-    disp_cfg.buffer_size = LCD_H_RES * 40;
-    disp_cfg.double_buffer = true;
-    disp_cfg.hres = LCD_H_RES;
-    disp_cfg.vres = LCD_V_RES;
-    disp_cfg.monochrome = false;
-    disp_cfg.rotation.swap_xy = LCD_SWAP_XY;
-    disp_cfg.rotation.mirror_x = LCD_MIRROR_X;
-    disp_cfg.rotation.mirror_y = LCD_MIRROR_Y;
-    disp_cfg.flags.buff_dma = true;
-    disp_cfg.flags.buff_spiram = false;
+    /* 自定义显示驱动：这块 ST7789 面板硬件反相且 INVOFF 无效，刷屏前软件取反 */
+    if (s_buf1 == NULL) {
+        size_t buf_px = LCD_H_RES * 40;
+        s_buf1 = heap_caps_malloc(buf_px * sizeof(lv_color_t), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+        s_buf2 = heap_caps_malloc(buf_px * sizeof(lv_color_t), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+        if (s_buf1 == NULL || s_buf2 == NULL) {
+            ESP_LOGE(TAG, "display buffer alloc failed");
+            return ESP_ERR_NO_MEM;
+        }
+        lv_disp_draw_buf_init(&s_draw_buf, s_buf1, s_buf2, buf_px);
 
-    lv_disp_t *disp = lvgl_port_add_disp(&disp_cfg);
-    if (disp == NULL) {
-        ESP_LOGE(TAG, "lvgl_port_add_disp failed");
-        return ESP_FAIL;
+        lv_disp_drv_init(&s_disp_drv);
+        s_disp_drv.hor_res = LCD_H_RES;
+        s_disp_drv.ver_res = LCD_V_RES;
+        s_disp_drv.flush_cb = ui_flush_cb;
+        s_disp_drv.draw_buf = &s_draw_buf;
+        lv_disp_drv_register(&s_disp_drv);
+
+        const esp_lcd_panel_io_callbacks_t cbs = {
+            .on_color_trans_done = ui_color_done_cb,
+        };
+        esp_lcd_panel_io_register_event_callbacks(lcd_st7789_get_panel_io(), &cbs, &s_disp_drv);
     }
 
     if (lvgl_port_lock(0)) {
@@ -222,6 +329,8 @@ void ui_watch_update(int hour, int minute, int second, int month, int day, int d
         lv_label_set_text(s_weekday, "");
     }
 
+    heart_apply(time_known ? heart_mode_for(hour, minute) : 0);
+
     lvgl_port_unlock();
 }
 
@@ -234,5 +343,17 @@ void ui_watch_set_status(const char *text)
         return;
     }
     lv_label_set_text(s_status, text);
+    lvgl_port_unlock();
+}
+
+void ui_watch_redraw_all(void)
+{
+    if (!s_inited) {
+        return;
+    }
+    if (!lvgl_port_lock(200)) {
+        return;
+    }
+    lv_obj_invalidate(lv_scr_act());
     lvgl_port_unlock();
 }

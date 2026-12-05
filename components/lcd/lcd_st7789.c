@@ -404,9 +404,9 @@ esp_err_t lcd_st7789_ensure_init(void)
 #endif
 
     /* 先设方向与偏移，再开正常显示模式与 DISPON（顺序不当易有背光无画面） */
-#if LCD_INVERT_COLOR
-    ESP_ERROR_CHECK(esp_lcd_panel_invert_color(s_panel, true));
-#endif
+    /* 显式设置反相：本屏上电默认 INVON，必须发 INVOFF，否则颜色整体反相 */
+    ESP_ERROR_CHECK(esp_lcd_panel_invert_color(s_panel, LCD_INVERT_COLOR != 0));
+    ESP_LOGI(TAG, "panel invert_cfg=%d", LCD_INVERT_COLOR);
 #if LCD_SWAP_XY
     ESP_ERROR_CHECK(esp_lcd_panel_swap_xy(s_panel, true));
 #endif
@@ -447,9 +447,6 @@ esp_err_t lcd_st7789_show_hello(void)
     if (err != ESP_OK) {
         return err;
     }
-#if LCD_INVERT_COLOR
-    ESP_ERROR_CHECK(esp_lcd_panel_invert_color(s_panel, true));
-#endif
     lcd_draw_lock();
     paint_hello();
     lcd_draw_unlock();
@@ -482,9 +479,6 @@ esp_err_t lcd_st7789_show_morse_live(const char *pattern, const char *decoded)
     if (err != ESP_OK) {
         return err;
     }
-#if LCD_INVERT_COLOR
-    ESP_ERROR_CHECK(esp_lcd_panel_invert_color(s_panel, true));
-#endif
     lcd_draw_lock();
     paint_morse_live(pattern, decoded);
     lcd_draw_unlock();
@@ -497,9 +491,6 @@ esp_err_t lcd_st7789_show_morse_preview(char sym_dot_or_dash)
     if (err != ESP_OK) {
         return err;
     }
-#if LCD_INVERT_COLOR
-    ESP_ERROR_CHECK(esp_lcd_panel_invert_color(s_panel, true));
-#endif
     lcd_draw_lock();
     paint_morse_preview(sym_dot_or_dash);
     lcd_draw_unlock();

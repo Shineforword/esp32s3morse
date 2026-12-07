@@ -89,7 +89,8 @@ static void heart_apply(int mode)
     } else {
         lv_img_set_src(s_heart, &heart_yellow_icon);
     }
-    if (mode == 2) {
+    /* 红/黄/绿都呼吸：透明度 100% <-> 15%，1.2s 一次 */
+    {
         lv_anim_t a;
         lv_anim_init(&a);
         lv_anim_set_var(&a, s_heart);

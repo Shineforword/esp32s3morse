@@ -57,6 +57,9 @@ void app_main(void)
     /* 表盘：NTP + 手动校时；上电即显示（默认项目） */
     watch_init();
     watch_start();
+#if CONFIG_DEMO_MORSE
+    morse_player_set_watch_mode(true); /* 表盘显示时关掉 WS2812 空闲灯 */
+#endif
 #endif
 
 #if CONFIG_DEMO_STATUS

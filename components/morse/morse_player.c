@@ -40,6 +40,7 @@ typedef struct {
 static led_strip_handle_t s_strip;
 static QueueHandle_t s_play_queue;
 static SemaphoreHandle_t s_led_mutex;
+static bool s_watch_mode; /**< 表盘显示中：空闲灯灭 */
 
 /** 设置第 0 颗灯颜色并刷新到灯带（WS2812 需 refresh 才真正输出波形） */
 static void rgb_set(led_strip_handle_t strip, uint8_t r, uint8_t g, uint8_t b)
@@ -120,10 +121,14 @@ static void morse_play_pattern(led_strip_handle_t strip, const char *pattern, ui
     }
 }
 
-/** 空闲态：黄灯（红绿等亮、蓝关） */
+/** 空闲态：黄灯（红绿等亮、蓝关）；表盘模式则关灯 */
 static void led_idle_yellow(void)
 {
-    rgb_set(s_strip, MORSE_LED_BRIGHT_IDLE, MORSE_LED_BRIGHT_IDLE, 0);
+    if (s_watch_mode) {
+        rgb_off(s_strip);
+    } else {
+        rgb_set(s_strip, MORSE_LED_BRIGHT_IDLE, MORSE_LED_BRIGHT_IDLE, 0);
+    }
 }
 
 /** 单次输入反馈：点红灯、划绿灯，再回黄灯 */
@@ -168,6 +173,7 @@ static void morse_player_task(void *arg)
             morse_decode_pattern(msg.pattern, dec, sizeof(dec));
 #if CONFIG_DEMO_WATCH
             watch_stop(); /* 表盘会持续刷新覆盖摩斯上屏 */
+            s_watch_mode = false; /* 离开表盘：恢复空闲黄灯（播完由 led_idle_yellow 生效） */
 #endif
             /* LCD 在占灯互斥锁之前刷完，避免长时间占锁；SPI 与 WiFi 共存靠 lcd 内 yield + 互斥 */
             (void)lcd_st7789_show_morse_live(msg.pattern, dec);
@@ -220,4 +226,19 @@ bool morse_player_submit_play(const char *pattern)
     strncpy(msg.pattern, pattern, sizeof(msg.pattern) - 1);
     msg.pattern[sizeof(msg.pattern) - 1] = '\0';
     return xQueueSend(s_play_queue, &msg, pdMS_TO_TICKS(500)) == pdTRUE;
+}
+
+void morse_player_set_watch_mode(bool watch_mode)
+{
+    s_watch_mode = watch_mode;
+    if (!s_strip || !s_led_mutex) {
+        return;
+    }
+    /* 正在播放/预览时拿不到锁也无妨：结束后 led_idle_yellow() 会按最新模式恢复。
+     * 超时取 100ms，避免阻塞 HTTP 处理任务太久。 */
+    if (xSemaphoreTake(s_led_mutex, pdMS_TO_TICKS(100)) != pdTRUE) {
+        return;
+    }
+    led_idle_yellow();
+    xSemaphoreGive(s_led_mutex);
 }

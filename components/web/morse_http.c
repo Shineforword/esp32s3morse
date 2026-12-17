@@ -541,6 +541,9 @@ static esp_err_t lcd_hello_post_handler(httpd_req_t *req)
 
 #if CONFIG_DEMO_WATCH
     watch_stop(); /* 表盘运行时会覆盖直绘页面 */
+#if CONFIG_DEMO_MORSE
+    morse_player_set_watch_mode(false);
+#endif
 #endif
     esp_err_t e = lcd_st7789_show_hello();
     if (e != ESP_OK) {
@@ -611,6 +614,9 @@ static esp_err_t lcd_tank_post_handler(httpd_req_t *req)
 
 #if CONFIG_DEMO_WATCH
     watch_stop(); /* 表盘运行时会覆盖直绘页面 */
+#if CONFIG_DEMO_MORSE
+    morse_player_set_watch_mode(false);
+#endif
 #endif
     esp_err_t e = lcd_st7789_show_tank();
     if (e != ESP_OK) {
@@ -862,6 +868,9 @@ static esp_err_t watch_page_get_handler(httpd_req_t *req)
 static esp_err_t watch_start_post_handler(httpd_req_t *req)
 {
     watch_start();
+#if CONFIG_DEMO_MORSE
+    morse_player_set_watch_mode(true);
+#endif
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, "{\"ok\":true,\"running\":true}");
 }
@@ -869,6 +878,9 @@ static esp_err_t watch_start_post_handler(httpd_req_t *req)
 static esp_err_t watch_stop_post_handler(httpd_req_t *req)
 {
     watch_stop();
+#if CONFIG_DEMO_MORSE
+    morse_player_set_watch_mode(false);
+#endif
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, "{\"ok\":true,\"running\":false}");
 }

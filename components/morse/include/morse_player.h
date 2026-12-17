@@ -30,3 +30,10 @@ bool morse_player_preview_symbol(char sym);
  * @return        true 入队成功；false 队列满（约 0.5 秒内未排上）
  */
 bool morse_player_submit_play(const char *pattern);
+
+/**
+ * 表盘模式：显示表盘时把空闲黄灯关掉（WS2812 灭），退出表盘后恢复空闲黄灯。
+ * 预览/整段播放中的红绿点划仍按原逻辑亮，播完后的空闲灯按当前模式决定。
+ * @param watch_mode true=当前正在显示表盘（空闲灯灭）；false=非表盘（空闲黄灯）
+ */
+void morse_player_set_watch_mode(bool watch_mode);
